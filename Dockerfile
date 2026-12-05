@@ -7,10 +7,10 @@ RUN apt-get install -y r-base
 RUN which make
 RUN which g++
 
-RUN Rscript -e 'install.packages(c("remotes"), repos = "http://cran.us.r-project.org")'
-RUN Rscript -e 'remotes::install_version("cowplot", "0.9.2", repos = "http://cran.us.r-project.org")'
-RUN Rscript -e 'install.packages(c("ggplot2", "reshape", "argparse", "ggpubr"), repos = "http://cran.us.r-project.org")'
-RUN Rscript -e 'install.packages(c("reshape2", "ggdendro", "grid", "pvclust"), repos = "http://cran.us.r-project.org")'
+RUN Rscript -e 'install.packages(c("remotes"), repos = "https://cloud.r-project.org")'
+RUN Rscript -e 'remotes::install_version("cowplot", "0.9.2", repos = "https://cloud.r-project.org")'
+RUN Rscript -e 'install.packages(c("ggplot2", "reshape", "argparse", "ggpubr"), repos = "https://cloud.r-project.org")'
+RUN Rscript -e 'install.packages(c("reshape2", "ggdendro", "grid", "pvclust"), repos = "https://cloud.r-project.org")'
 
 RUN apt-get autoclean && \
 	apt-get -y autoremove libssl-dev && \
