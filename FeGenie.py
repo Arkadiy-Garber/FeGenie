@@ -6,10 +6,77 @@ import textwrap
 import argparse
 import sys
 import time
+import math
+import subprocess
 
 
 # TODO: ADD CYTOCHROME 579 HMM
 # TODO: ADD COLUMN WITH ORF STRAND
+
+
+
+def resolve_resources():
+    """Honor explicit overrides; otherwise use files beside the real script."""
+    root = os.path.dirname(os.path.realpath(__file__))
+    hmm_dir = os.path.abspath(os.path.expanduser(
+        os.environ.get("iron_hmms") or os.path.join(root, "hmms", "iron")))
+    rscript_dir = os.path.abspath(os.path.expanduser(
+        os.environ.get("rscripts") or os.path.join(root, "rscripts")))
+    if not os.path.isfile(os.path.join(hmm_dir, "HMM-bitcutoffs.txt")):
+        raise ValueError("Cannot find HMM-bitcutoffs.txt in %s. Keep hmms/iron beside "
+                         "FeGenie.py or set iron_hmms to the HMM library directory." % hmm_dir)
+    return hmm_dir, rscript_dir
+
+
+def load_hmm_cutoffs(hmm_dir):
+    """Validate scores and require a cutoff for every installed HMM before searching."""
+    cutoffs = {}
+    with open(os.path.join(hmm_dir, "HMM-bitcutoffs.txt")) as table:
+        for number, line in enumerate(table, 1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            fields = line.rstrip("\r\n").split("\t")
+            if len(fields) != 2:
+                raise ValueError("Invalid cutoff row %d: expected two tab-separated fields" % number)
+            name, score = (field.strip() for field in fields)
+            if number == 1 and name == "HMM" and score == "soft_bitscore_cutoff":
+                continue
+            try:
+                value = float(score)
+            except ValueError:
+                raise ValueError("Invalid cutoff for %s on row %d: %r" % (name, number, score))
+            if not name or not math.isfinite(value):
+                raise ValueError("Invalid cutoff on row %d: model name and finite score required" % number)
+            if name in cutoffs:
+                raise ValueError("Duplicate cutoff name: %s" % name)
+            cutoffs[name] = score
+    missing = []
+    for category in sorted(os.listdir(hmm_dir)):
+        directory = os.path.join(hmm_dir, category)
+        if not os.path.isdir(directory) or category.startswith("."):
+            continue
+        for filename in sorted(os.listdir(directory)):
+            if filename.endswith(".hmm") and filename.split(".")[0] not in cutoffs:
+                missing.append(category + "/" + filename)
+    if missing:
+        raise ValueError("Missing bitscore cutoffs for %d HMM(s): %s. "
+                         "Repair HMM-bitcutoffs.txt; no HMM searches were started."
+                         % (len(missing), ", ".join(missing)))
+    return cutoffs
+
+
+def run_hmmsearch(hmm_path, protein_path, output_prefix, cutoff, threads):
+    """Keep decimal cutoffs and stop immediately if HMMER fails."""
+    try:
+        subprocess.run(["hmmsearch", "--cpu", str(threads), "-T", str(cutoff),
+                        "--tblout", output_prefix + ".tblout", "-o", output_prefix + ".txt",
+                        hmm_path, protein_path], check=True)
+    except FileNotFoundError:
+        raise SystemExit("FeGenie requires hmmsearch from HMMER. Install HMMER and add it to PATH.")
+    except subprocess.CalledProcessError as error:
+        raise SystemExit("hmmsearch failed for %s (exit %d); stopping to avoid incomplete results."
+                         % (hmm_path, error.returncode))
+    os.remove(output_prefix + ".txt")
 
 
 def main():
@@ -503,55 +570,20 @@ def main():
                         nargs="?")
 
 
-    # CHECKING FOR CONDA INSTALL
-    os.system("echo ${iron_hmms} > HMMlib.txt")
-    os.system("echo ${rscripts} > rscripts.txt")
-
-    file = open("HMMlib.txt")
-    HMMdir = ""
-    for i in file:
-        HMMdir = i.rstrip()
-
-    bits = HMMdir + "/" + "HMM-bitcutoffs.txt"
-    print(HMMdir)
-
-    file = open("rscripts.txt")
-    rscriptDir = ""
-    for i in file:
-        rscriptDir = i.rstrip()
-
-    try:
-        test = open(bits)
-
-    except FileNotFoundError:
-        os.system("which FeGenie.py > mainDir.txt")
-
-        file = open("mainDir.txt")
-        for i in file:
-            location = i.rstrip()
-        location = allButTheLast(location, "/")
-
-        HMMdir = location + "/hmms/iron/"
-        bits = HMMdir + "/" + "HMM-bitcutoffs.txt"
-        rscriptDir = location + "/rscripts/"
-
-        try:
-            test = open(bits)
-        except FileNotFoundError:
-            print("FeGenie could not locate the required directories. Please run the setup.sh script if "
-                  "you have Conda installed. Otherwise, please run the setupe-noconda.sh script and put FeGenie.py into your $PATH")
-            raise SystemExit
-
-        os.system("rm mainDir.txt")
-
-    os.system("rm -f HMMlib.txt rscripts.txt")
-
     if len(sys.argv) == 1:
         parser.print_help(sys.stderr)
-        sys.exit(0)
+        return
 
+    # Parse help before locating resources so -h never needs an installation or writable CWD.
     args = parser.parse_known_args()[0]
-
+    try:
+        HMMdir, rscriptDir = resolve_resources()
+        metaDict = load_hmm_cutoffs(HMMdir)
+        if args.makeplots and not os.path.isdir(rscriptDir):
+            raise ValueError("Cannot find plotting scripts in %s; set rscripts to their directory."
+                             % rscriptDir)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     # ************** Checking for the required arguments ******************* #
     cwd = os.getcwd()
     print("checking arguments")
@@ -752,15 +784,7 @@ def main():
         print("Did not detect any files in the provided directory (%s) matching the provided filename extension (%s). "
               "Please double-check the filenames and your command" % (args.bin_dir, args.bin_ext))
         raise SystemExit
-    # ******************** READ BITSCORE CUT-OFFS INTO HASH MEMORY ****************************** #
-    meta = open(bits, "r")
-    metaDict = defaultdict(lambda: defaultdict(lambda: 'EMPTY'))
-    for i in meta:
-        ls = i.rstrip().split("\t")
-        metaDict[ls[0]] = ls[1]
-
-    # ******************* BEGINNING MAIN ALGORITHM **********************************))))
-    # HMMdir = "/home/ec2-user/bin/FeGenie/hmms/iron/"
+    # Cutoffs have already been validated before creating output files.
     if not args.skip:
         if args.cat == "NA":
             catList = []
@@ -779,7 +803,7 @@ def main():
                 print("")
                 print("Looking for following iron-related functional category: " + FeCategory)
                 hmmDir = "%s/%s/" % (HMMdir, FeCategory)
-                hmmDirLS2 = os.listdir("%s/%s" % (HMMdir, FeCategory))
+                hmmDirLS2 = sorted(name for name in os.listdir(hmmDir) if name.endswith(".hmm"))
 
                 HMMdict = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: "EMPTY")))
                 for i in binDirLS:  # ITERATION THROUGH EACH BIN IN A GIVEN DIRECTORY OF BINS
@@ -793,35 +817,15 @@ def main():
                             perc = (count / len(hmmDirLS2)) * 100
                             sys.stdout.write("analyzing " + i + ": %d%%   \r" % (perc))
                             sys.stdout.flush()
-                            if len(metaDict[hmm.split(".")[0]]) == 0:
-                                bit = 0
+                            bit = metaDict[hmm.split(".")[0]]
+                            if args.orfs:
+                                protein_path = os.path.join(binDir, i)
                             else:
-                                bit = metaDict[hmm.split(".")[0]]
-
-                                if args.orfs:
-                                    os.system(
-                                        "hmmsearch --cpu %d -T %d --tblout %s/%s-HMM/%s.tblout -o %s/%s-HMM/%s.txt %s/%s %s/%s"
-                                        % (int(args.t), float(bit), outDirectory, i, hmm, outDirectory, i, hmm, hmmDir, hmm, binDir, i)
-                                    )
-                                else:
-                                    os.system(
-                                        "hmmsearch --cpu %d -T %d --tblout %s/%s-HMM/%s.tblout -o %s/%s-HMM/%s.txt %s/%s %s/ORF_calls/%s-proteins.faa"
-                                        % (int(args.t), float(bit), outDirectory, i, hmm, outDirectory, i, hmm, hmmDir, hmm, outDirectory, i)
-                                    )
-
-                                # REMOVING THE STANDARD OUTPUT FILE
-                                os.system(
-                                    "rm " + outDirectory + "/" + i + "-HMM/" + hmm + ".txt"
-                                )
-
-                                # READING IN THE HMMSEARCH RESULTS (TBLOUT) OUT FILE
-                                try:
-                                    hmmout = open(outDirectory + "/" + i + "-HMM/" + hmm + ".tblout", "r")
-                                except FileNotFoundError:
-                                    print("FeGenie cannot find the correct hmmsearch output files. "
-                                          "If you provided gene or ORF-call sequences, "
-                                          "please be sure to specify this in the command using the \'--orfs\' flag")
-
+                                protein_path = os.path.join(outDirectory, "ORF_calls", i + "-proteins.faa")
+                            output_prefix = os.path.join(outDirectory, i + "-HMM", hmm)
+                            run_hmmsearch(os.path.join(hmmDir, hmm), protein_path,
+                                          output_prefix, bit, args.t)
+                            with open(output_prefix + ".tblout") as hmmout:
                                 # COLLECTING SIGNIFICANT HMM HITS IN THE FILE
                                 for line in hmmout:
                                     if not re.match(r'#', line):
