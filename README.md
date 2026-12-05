@@ -10,30 +10,49 @@ Garber AI, Nealson KH, Okamoto A, McAllister SM, Chan CS, Barco RA and Merino N 
 Special thanks to [Michael Lee](https://github.com/AstrobioMike) for helping to put together the Conda environment for FeGenie. Thanks to [Natasha Pavlovikj](https://github.com/npavlovikj) for creating the Conda recipe for FeGenie. Thanks to [Michał Sitko](https://github.com/note) for creating a Dockerfile for FeGenie.
 
 
-### Easy Installation (if you have Conda installed)
-    conda create -n fegenie -c conda-forge -c bioconda -c defaults fegenie=1.0 --yes
+### Installation with Conda (MAB fork)
+    git clone https://github.com/Middle-Author-Bioinformatics/FeGenie.git
+    cd FeGenie
+    bash setup-conda-env.sh
     conda activate fegenie
     FeGenie.py -h
 
-and when you are done using FeGenie and would like to deactivate the Conda environment for FeGenie
+This installs the dependencies and links `FeGenie.py` to this checkout. Keep the checkout in place. The script works from any directory and does not change your global Conda channels. To choose another environment name, run `FEGENIE_ENV_NAME=fegenie-mab bash setup-conda-env.sh` and activate that name.
+
+Installing the published `fegenie` Bioconda package installs its packaged release, which may differ from this fork. If Conda fails to solve the environment, retain the full solver error; retry messages about `current_repodata.json` alone do not establish the cause.
+
+When you are done:
 
     conda deactivate
 
 ### Installation (if you don't have Conda)
-    git clone https://github.com/Arkadiy-Garber/FeGenie.git
+    git clone https://github.com/Middle-Author-Bioinformatics/FeGenie.git
     cd FeGenie
-    bash setup.sh
-    ./FeGenie.py -h
+    python3 FeGenie.py -h
+
+Install Python 3, HMMER (`hmmsearch`), Prodigal, NCBI BLAST+ (`blastp`, `makeblastdb`) and DIAMOND on your system and make the executables available on `PATH`. BAM-based abundance needs MetaBAT2 (`jgi_summarize_bam_contig_depths`); GenBank input currently needs GToTree (`gtt-genbank-to-AA-seqs`). R and its packages are only needed for `--makeplots`.
+
+For optional plotting, install R, then run `bash setup.sh`. This uses HTTPS CRAN and a user-writable R library without sudo. It exits with an error if packages remain unavailable. You can set `R_LIBS_USER` to a writable directory and `FEGENIE_CRAN_REPO` to an alternative CRAN mirror; use the same `R_LIBS_USER` when running FeGenie.
+
+`FeGenie.py` finds its HMM library and plotting scripts relative to its own location, including when called through a symlink or from another directory. It needs no `PATH` registration when invoked with `python3 /path/to/FeGenie/FeGenie.py`. Optional `iron_hmms` and `rscripts` environment variables override those resource directories. `-h` works even if resources have not been installed, and startup does not create temporary path-discovery files in the working directory.
 
 ### Quick-start
     FeGenie.py -bin_dir /directory/of/bins/ -bin_ext fasta -t 16
 The argument for -bin_ext needs to represent the filename extension of the FASTA files in the selected directory that you would like analyzed (e.g. fa, fasta, fna, etc).
 
 
-### Quick-start (if you installed using the 'setup_noconda.sh' script)
+### Quick-start (manual checkout)
     ./FeGenie.py -bin_dir /directory/of/bins/ -bin_ext fasta -t 16 -out output_fegenie
 `hmms/iron` directory can be found within FeGenie's main repository
 -t 8 means that 8 threads will be used for HMMER and BLAST. If you have less than 16 available on your system, set this number lower (default = 1)
+
+### HMM cutoff integrity
+
+FeGenie validates `HMM-bitcutoffs.txt` before creating output files or running searches. Every installed `.hmm` must have a finite score under its filename up to the first dot. Missing, duplicate or invalid cutoffs stop the run with a specific error rather than silently skipping a model or using a zero cutoff. Both bundled library copies (`hmms/iron` and `iron`) use corrected names for the 24 models affected by [upstream issue #56](https://github.com/Arkadiy-Garber/FeGenie/issues/56). Listed scores are unchanged and decimal cutoffs are passed intact to HMMER.
+
+Results can change compared with earlier runs because these 24 models are now searched. Restoring their searches does not establish biological specificity: issue #56 reports potentially broad HasD matches, so the existing HasD cutoff still requires biological benchmarking. No new specificity calibration is claimed by this fix.
+
+Run the regression checks with `python3 -m unittest discover -s tests -v`.
 
 ## Tutorial (Binder)
 
@@ -61,7 +80,7 @@ Enter the main FeGenie directory
 
 print the FeGenie help menu
 
-    FeGenie -h
+    FeGenie.py -h
 
 run FeGenie on test dataset
 

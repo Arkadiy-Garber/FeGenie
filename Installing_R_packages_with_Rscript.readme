@@ -1,10 +1,14 @@
-# Copy and paste the following commands into your terminal window:
+# Optional R plotting dependencies (R must already be installed)
 
+From this checkout:
+    Rscript install_r_packages.R
 
-Rscript -e 'install.packages("grid", repos = "http://cran.us.r-project.org")'
-Rscript -e 'install.packages("broom", repos = "http://cran.us.r-project.org”)'
-Rscript -e 'install.packages("ggpubr", repos = "http://cran.us.r-project.org”)'
+The installer uses https://cloud.r-project.org, installs missing dependencies into
+R's standard R_LIBS_USER library, and exits with an error if any
+required package remains unavailable. It does not require sudo.
 
-NOTE: you may need super user (sudo) permisions to run some of these commands, 
-so if you are running FeGenie off a server where you do not have such permissions,
-Fegenie may not be able to generate R plot automatically for you
+To select a writable library or a different CRAN mirror:
+    R_LIBS_USER="$HOME/R/fegenie" FEGENIE_CRAN_REPO="https://cloud.r-project.org" Rscript install_r_packages.R
+
+Use the same R_LIBS_USER when running FeGenie so R can find those packages.
+Alternatively, bash setup-conda-env.sh installs the plotting dependencies via Conda.
