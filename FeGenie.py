@@ -79,6 +79,22 @@ def run_hmmsearch(hmm_path, protein_path, output_prefix, cutoff, threads):
     os.remove(output_prefix + ".txt")
 
 
+def clean_preprocessing_files(output_dir, categories, genomes, keep=False):
+    """Remove only known preprocessing outputs, leaving reports and user files intact."""
+    if keep:
+        return
+    names = ["GeoThermin.csv", "FinalSummary.csv", "FinalSummary-dereplicated-clustered.csv",
+             "FinalSummary-dereplicated-clustered-blast.csv"]
+    names.extend(category + "-summary.csv" for category in categories)
+    for genome in genomes:
+        names.extend([genome + "-thermincola.blast", genome + "-geobacter.blast"])
+    for name in names:
+        try:
+            os.remove(os.path.join(output_dir, name))
+        except FileNotFoundError:
+            pass
+
+
 def main():
     def SUM(ls):
         count = 0
@@ -565,6 +581,9 @@ def main():
                              "https://github.com/Arkadiy-Garber/FeGenie/wiki/Installation. "
                              "If you see error or warning messages associated with Rscript, you can still expect to "
                              "see the main output (CSV files) from FeGenie.", const=True, nargs="?")
+
+    parser.add_argument('--keep_intermediates', action="store_true",
+                        help="retain preprocessing category summaries, clustered summaries and BLAST tables for debugging")
 
     parser.add_argument('--nohup', type=str, help="include this flag if you are running FeGenie under \'nohup\', and would like to re-write a currently existing directory.", const=True,
                         nargs="?")
@@ -1474,13 +1493,10 @@ def main():
             out.close()
             time.sleep(5)
 
-            # REMOVING FILES
-            os.system("rm %s/GeoThermin.csv" % outDirectory)
-            os.system("rm %s/*summary*" % outDirectory)
-            os.system("rm %s/FinalSummary-dereplicated-clustered-blast.csv" % outDirectory)
-            os.system("rm %s/*blast" % outDirectory)
-            os.system("rm %s/FinalSummary.csv" % outDirectory)
-            os.system("rm %s/FinalSummary-dereplicated-clustered.csv" % outDirectory)
+            # Keep MAB's cleanup behavior without wildcard deletion of unrelated files.
+            clean_preprocessing_files(outDirectory, catList,
+                                      [name for name in binDirLS if name.endswith("." + args.bin_ext)],
+                                      keep=args.keep_intermediates)
             os.system("mv %s/FinalSummary-dereplicated-clustered-blast-filtered.csv %s/FeGenie-summary.csv" % (outDirectory, outDirectory))
 
             # OPTIONAL CROSS-VALIDATION AGAINST REFERENCE DATABASE
@@ -1577,13 +1593,10 @@ def main():
             out.close()
 
             time.sleep(5)
-            # REMOVING FILES
-            os.system("rm %s/GeoThermin.csv" % outDirectory)
-            os.system("rm %s/*summary*" % outDirectory)
-            os.system("rm %s/FinalSummary-dereplicated-clustered-blast.csv" % outDirectory)
-            os.system("rm %s/*blast" % outDirectory)
-            os.system("rm %s/FinalSummary.csv" % outDirectory)
-            os.system("rm %s/FinalSummary-dereplicated-clustered.csv" % outDirectory)
+            # Keep MAB's cleanup behavior without wildcard deletion of unrelated files.
+            clean_preprocessing_files(outDirectory, catList,
+                                      [name for name in binDirLS if name.endswith("." + args.bin_ext)],
+                                      keep=args.keep_intermediates)
             os.system("mv %s/FinalSummary-dereplicated-clustered-blast-filtered.csv %s/FeGenie-summary.csv" % (
             outDirectory, outDirectory))
 
